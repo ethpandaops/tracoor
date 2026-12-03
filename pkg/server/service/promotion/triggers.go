@@ -96,11 +96,7 @@ func hasExecutionRequests(block *spec.VersionedSignedBeaconBlock) bool {
 		return false
 	}
 
-	deposits, _ := requests.Deposits()
-	withdrawals, _ := requests.Withdrawals()
-	consolidations, _ := requests.Consolidations()
-
-	return len(deposits)+len(withdrawals)+len(consolidations) > 0
+	return len(requests.Deposits)+len(requests.Withdrawals)+len(requests.Consolidations) > 0
 }
 
 // parentExecutionRequests returns the parent payload's execution requests
