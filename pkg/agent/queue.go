@@ -4,8 +4,10 @@ import (
 	"context"
 	"fmt"
 	"strconv"
+	"sync/atomic"
 	"time"
 
+	eth2v1 "github.com/ethpandaops/go-eth2-client/api/v1"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
 )
 
@@ -141,6 +143,65 @@ func (s *agent) enqueueBeaconState(ctx context.Context, slot phase0.Slot) {
 	if !enqueue(ctx, s.beaconStateQueue, &BeaconStateRequest{Slot: slot, queueItem: newQueueItem(key)}) {
 		s.releaseQueueItem(key)
 	}
+}
+
+// enqueueEpochStartState asks for the state at the start of the slot's epoch, the epoch's
+// checkpoint state, when slot holds the first block the agent has seen in that epoch and sits
+// after the start. An empty start slot raises no block event of its own, so without this the
+// checkpoint state of such an epoch would never be fetched.
+func (s *agent) enqueueEpochStartState(ctx context.Context, slot phase0.Slot) {
+	spec, err := s.node.Beacon().Node().Spec()
+	if err != nil {
+		s.log.WithError(err).Warn("Failed to get the spec to find the epoch start slot")
+
+		return
+	}
+
+	if start, ok := s.epochStarts.claim(slot, spec.SlotsPerEpoch); ok {
+		s.enqueueBeaconState(ctx, start)
+	}
+}
+
+// enqueueReorgedEpochStartState asks again for the checkpoint state of the new head's epoch.
+// The reorg may have replaced the epoch's start slot, and the event's depth cannot tell: clients
+// measure it differently, and it counts back from the old head, whose slot the event lacks. An
+// unchanged start state costs only the "already indexed" check.
+func (s *agent) enqueueReorgedEpochStartState(ctx context.Context, chainReorg *eth2v1.ChainReorgEvent) {
+	spec, err := s.node.Beacon().Node().Spec()
+	if err != nil {
+		s.log.WithError(err).Warn("Failed to get the spec to find the epoch start slot")
+
+		return
+	}
+
+	s.enqueueBeaconState(ctx, chainReorg.Slot-chainReorg.Slot%spec.SlotsPerEpoch)
+}
+
+// epochStarts remembers the latest epoch the agent has seen a block in, stored as epoch + 1 so
+// that zero means none.
+type epochStarts struct {
+	latest atomic.Uint64
+}
+
+// claim returns the start slot of slot's epoch when slot is the first block seen in an epoch
+// later than any seen before and is not itself the start slot.
+func (e *epochStarts) claim(slot, slotsPerEpoch phase0.Slot) (phase0.Slot, bool) {
+	epoch := uint64(slot / slotsPerEpoch)
+
+	for {
+		seen := e.latest.Load()
+		if seen > epoch {
+			return 0, false
+		}
+
+		if e.latest.CompareAndSwap(seen, epoch+1) {
+			break
+		}
+	}
+
+	start := slot - slot%slotsPerEpoch
+
+	return start, start != slot
 }
 
 func (s *agent) enqueueBeaconBlock(ctx context.Context, slot phase0.Slot) {

@@ -115,6 +115,27 @@ It is opt-in, requires the beacon state/block retention to exceed the
 configured processing lag, and requires a corpus store distinct from the
 capture buffer's.
 
+#### Checkpoint state archive
+
+Beacon states expire with `retention.beaconStates`. Setting
+`services.indexer.checkpointStates.retention` keeps the states at every
+`checkpointStates.intervalSlots`-th slot (8192 by default, one sync committee
+period on the mainnet preset) for longer, from every node that served one. The
+kept rows still record each node's client, version, state root and content
+hash, so the list API's `agreement_count` shows how many nodes served identical
+bytes for that checkpoint.
+
+* Agents that fetch beacon states also fetch the state at an epoch's start slot
+  when that slot has no block (they ask for it on the first later block they
+  see in the epoch) and again after a reorg, so a period whose first slot is
+  empty is still covered. Keep `intervalSlots` a multiple of the network's
+  slots per epoch, or empty held slots are never fetched.
+* Unsetting `checkpointStates.retention`, or running a server version without
+  it, purges the held states on the next retention pass.
+* It suits long-lived networks. When a network name is reused for a new chain,
+  the old chain's held states stay until they expire, and the root
+  disagreement check watches the newest slot either chain reached.
+
 ### Agent
 
 Tracoor agent requires a config file. An example file can be found [here](https://github.com/ethpandaops/tracoor/blob/master/example_agent_config.yaml).

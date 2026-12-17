@@ -470,12 +470,12 @@ func TestExpiryCutoffIsIndependentOfTheProcessZone(t *testing.T) {
 	// Exactly what retention hands the query: now in the host's zone, less the window.
 	before := time.Now().Add(-30 * time.Minute)
 
-	rows, err := indexer.ListExpiringBeaconStates(ctx, before, 100, 0)
+	rows, err := indexer.ListExpiringBeaconStates(ctx, before, CheckpointStateHold{}, 100, 0)
 	require.NoError(t, err)
 	require.Len(t, rows, 1, "only the row fetched outside the window has expired")
 	require.Equal(t, stale.ID, rows[0].ID)
 
-	count, err := indexer.CountExpiring(ctx, KindBeaconState, before)
+	count, err := indexer.CountExpiring(ctx, KindBeaconState, before, CheckpointStateHold{})
 	require.NoError(t, err)
 	require.Equal(t, int64(1), count, "the backlog gauge reads the same cutoff")
 

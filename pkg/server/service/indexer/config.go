@@ -1,6 +1,12 @@
 package indexer
 
-import "github.com/ethpandaops/beacon/pkg/human"
+import (
+	"errors"
+	"fmt"
+	"math"
+
+	"github.com/ethpandaops/beacon/pkg/human"
+)
 
 type RetentionConfig struct {
 	BeaconStates              human.Duration `yaml:"beaconStates" default:"30m"`
@@ -15,9 +21,19 @@ type RetentionConfig struct {
 	PayloadDivergences human.Duration `yaml:"payloadDivergences" default:"312480m"` // 6 months
 }
 
+// CheckpointStatesConfig keeps the beacon states of every IntervalSlots-th slot, from every
+// node that served one, for Retention instead of the ordinary beacon state retention. A zero
+// Retention turns it off. The default interval is one sync committee period on the mainnet
+// preset (32 slots × 256 epochs).
+type CheckpointStatesConfig struct {
+	Retention     human.Duration `yaml:"retention"`
+	IntervalSlots uint64         `yaml:"intervalSlots" default:"8192"`
+}
+
 type Config struct {
-	Retention      RetentionConfig      `yaml:"retention"`
-	PermanentStore PermanentStoreConfig `yaml:"permanentStore"`
+	Retention        RetentionConfig        `yaml:"retention"`
+	CheckpointStates CheckpointStatesConfig `yaml:"checkpointStates"`
+	PermanentStore   PermanentStoreConfig   `yaml:"permanentStore"`
 
 	// BlobGCGracePeriod is the minimum age of a zero-reference payload before it may be
 	// collected. It must exceed the longest plausible fetch-plus-upload plus the agents'
@@ -40,5 +56,18 @@ type ReadCacheConfig struct {
 }
 
 func (c *Config) Validate() error {
+	if c.CheckpointStates.Retention.Duration <= 0 {
+		return nil
+	}
+
+	if c.CheckpointStates.IntervalSlots == 0 || c.CheckpointStates.IntervalSlots > math.MaxInt64 {
+		return errors.New("checkpointStates.intervalSlots must be between 1 and 9223372036854775807")
+	}
+
+	if c.CheckpointStates.Retention.Duration < c.Retention.BeaconStates.Duration {
+		return fmt.Errorf("checkpointStates.retention %s is shorter than retention.beaconStates %s",
+			c.CheckpointStates.Retention.Duration, c.Retention.BeaconStates.Duration)
+	}
+
 	return nil
 }

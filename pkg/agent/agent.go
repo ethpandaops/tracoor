@@ -92,6 +92,8 @@ type agent struct {
 	// every artifact kind, and the queues block on send.
 	pending *pendingItems
 
+	epochStarts epochStarts
+
 	// payloadEventsMu guards payloadEventsSubscribed, set once the execution_payload stream is open.
 	payloadEventsMu         sync.Mutex
 	payloadEventsSubscribed bool
@@ -286,6 +288,7 @@ func (s *agent) Start(ctx context.Context) error {
 				}
 
 				s.enqueueBeaconState(ctx, event.Slot)
+				s.enqueueEpochStartState(ctx, event.Slot)
 				s.enqueueBeaconBlock(ctx, event.Slot)
 				s.enqueueExecutionPayloadEnvelope(ctx, event.Slot)
 			})
@@ -316,6 +319,8 @@ func (s *agent) Start(ctx context.Context) error {
 			if err != nil {
 				return err
 			}
+
+			s.enqueueReorgedEpochStartState(ctx, chainReorg)
 
 			for slot := chainReorg.Slot; slot < phase0.Slot(headSlot.Number()); slot++ {
 				logCtx.WithField("target_slot", slot).Info("Queueing up a fresh beacon state index from reorg event")

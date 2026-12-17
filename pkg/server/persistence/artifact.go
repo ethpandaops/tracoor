@@ -166,7 +166,23 @@ func DedupKeyFor(kind string, row *ExpiringArtifact) string {
 	}
 }
 
-func (i *Indexer) listExpiring(ctx context.Context, operation Operation, model any, projection string, before time.Time, limit, offset int) ([]*ExpiringArtifact, error) {
+// CheckpointStateHold keeps the beacon states of every IntervalSlots-th slot past the cutoff
+// the other beacon states expire at, until they too were fetched at or before Before. The zero
+// value holds nothing.
+type CheckpointStateHold struct {
+	IntervalSlots int64
+	Before        time.Time
+}
+
+func (h CheckpointStateHold) scope(query *gorm.DB) *gorm.DB {
+	if h.IntervalSlots <= 0 {
+		return query
+	}
+
+	return query.Where("NOT (slot % ? = 0 AND fetched_at > ?)", h.IntervalSlots, utcBound(h.Before))
+}
+
+func (i *Indexer) listExpiring(ctx context.Context, operation Operation, model any, projection string, before time.Time, limit, offset int, scopes ...func(*gorm.DB) *gorm.DB) ([]*ExpiringArtifact, error) {
 	i.metrics.ObserveOperation(operation)
 
 	var rows []*ExpiringArtifact
@@ -175,6 +191,7 @@ func (i *Indexer) listExpiring(ctx context.Context, operation Operation, model a
 		Model(model).
 		Select(projection).
 		Where("fetched_at <= ?", utcBound(before)).
+		Scopes(scopes...).
 		Order("fetched_at ASC").
 		Limit(limit).
 		Offset(offset).
@@ -188,9 +205,9 @@ func (i *Indexer) listExpiring(ctx context.Context, operation Operation, model a
 	return rows, nil
 }
 
-func (i *Indexer) ListExpiringBeaconStates(ctx context.Context, before time.Time, limit, offset int) ([]*ExpiringArtifact, error) {
+func (i *Indexer) ListExpiringBeaconStates(ctx context.Context, before time.Time, hold CheckpointStateHold, limit, offset int) ([]*ExpiringArtifact, error) {
 	return i.listExpiring(ctx, OperationListBeaconState, &BeaconState{},
-		"id, location, content_hash, network, slot, state_root AS identifier", before, limit, offset)
+		"id, location, content_hash, network, slot, state_root AS identifier", before, limit, offset, hold.scope)
 }
 
 func (i *Indexer) ListExpiringBeaconBlocks(ctx context.Context, before time.Time, limit, offset int) ([]*ExpiringArtifact, error) {
@@ -224,16 +241,24 @@ func (i *Indexer) ListExpiringExecutionBadBlocks(ctx context.Context, before tim
 }
 
 // CountExpiring reports how many rows are still past their retention cutoff. It is the purge
-// backlog, and it is a plain indexed count so it can be sampled every cycle.
-func (i *Indexer) CountExpiring(ctx context.Context, kind string, before time.Time) (int64, error) {
+// backlog, and it is an indexed count so it can be sampled every cycle. The hold applies to
+// beacon states only, where the count also reads every held row to test its slot; every other
+// kind ignores it.
+func (i *Indexer) CountExpiring(ctx context.Context, kind string, before time.Time, hold CheckpointStateHold) (int64, error) {
 	model, err := artifactModel(kind)
 	if err != nil {
 		return 0, err
 	}
 
+	query := i.db.WithContext(ctx).Model(model).Where("fetched_at <= ?", utcBound(before))
+
+	if kind == KindBeaconState {
+		query = query.Scopes(hold.scope)
+	}
+
 	var count int64
 
-	if err := i.db.WithContext(ctx).Model(model).Where("fetched_at <= ?", utcBound(before)).Count(&count).Error; err != nil {
+	if err := query.Count(&count).Error; err != nil {
 		return 0, err
 	}
 

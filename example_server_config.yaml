@@ -21,6 +21,13 @@ services:
       # The record of a node serving the wrong bytes outlives the payload it
       # describes, so this one is deliberately long.
       payloadDivergences: 4344h
+    # Keep the beacon states at every intervalSlots-th slot (one sync committee period on the
+    # mainnet preset) for longer than retention.beaconStates, from every node that served one.
+    # Off unless retention is set; it must be at least retention.beaconStates, and intervalSlots
+    # a multiple of the network's slots per epoch. Unsetting it purges the held states.
+    # checkpointStates:
+    #   retention: 17520h
+    #   intervalSlots: 8192
     # Minimum age of a zero-reference payload before the collector may remove it.
     # It must exceed the longest fetch-plus-upload plus the agents' payload-lookup
     # cache TTL, so an agent mid-hash cannot link to a payload being deleted.

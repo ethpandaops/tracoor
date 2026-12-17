@@ -479,6 +479,85 @@ func TestRetentionCutoffIsIndependentOfTheProcessZone(t *testing.T) {
 	require.Equal(t, "root-fresh", listed.BeaconStates[0].GetStateRoot().GetValue())
 }
 
+func TestRetentionHoldsCheckpointStates(t *testing.T) {
+	ctx := context.Background()
+
+	config := expireImmediately()
+	config.Retention.BeaconStates = human.Duration{Duration: 30 * time.Minute}
+	config.CheckpointStates = CheckpointStatesConfig{
+		Retention:     human.Duration{Duration: 48 * time.Hour},
+		IntervalSlots: 8192,
+	}
+
+	index, cleanup, err := NewMockIndexer(ctx, config)
+	require.NoError(t, err)
+
+	defer func() { require.NoError(t, cleanup()) }()
+
+	network := generateRandomString(6)
+	now := time.Now().UTC()
+
+	rows := []struct {
+		root      string
+		slot      uint64
+		fetchedAt time.Time
+		nodes     []string
+	}{
+		{"root-held", 8192 * 3, now.Add(-2 * time.Hour), []string{"node-a", "node-b"}},
+		{"root-epoch-start", 8192*3 + 32, now.Add(-2 * time.Hour), []string{"node-a"}},
+		{"root-past-hold", 8192 * 2, now.Add(-72 * time.Hour), []string{"node-a", "node-b"}},
+	}
+
+	locations := map[string]string{}
+
+	for _, row := range rows {
+		hash := generateRandomContentHash()
+		location := "states/" + generateRandomString(8) + ".ssz"
+		dedupKey := strconv.FormatUint(row.slot, 10) + "/" + row.root
+		locations[row.root] = location
+
+		saveObject(ctx, t, index, location)
+
+		_, cerr := index.CreateBlob(ctx, &pindexer.CreateBlobRequest{
+			Kind:        wrapperspb.String(persistence.KindBeaconState),
+			Network:     wrapperspb.String(network),
+			DedupKey:    wrapperspb.String(dedupKey),
+			ContentHash: wrapperspb.String(hash),
+			Location:    wrapperspb.String(location),
+		})
+		require.NoError(t, cerr)
+
+		for _, node := range row.nodes {
+			req := stateRequestAt(network, node, row.root, location, hash, dedupKey, row.slot, row.fetchedAt)
+			req.VerifiedAt = req.GetFetchedAt()
+
+			_, cerr = index.CreateBeaconState(ctx, req)
+			require.NoError(t, cerr)
+		}
+	}
+
+	require.NoError(t, index.purgeArtifacts(ctx, specForKind(t, index, persistence.KindBeaconState)))
+	require.NoError(t, index.purgeOrphanedBlobs(ctx))
+
+	listed, err := index.ListBeaconState(ctx, &pindexer.ListBeaconStateRequest{Network: network})
+	require.NoError(t, err)
+	require.Len(t, listed.BeaconStates, 2, "both nodes' rows at the held slot survive")
+
+	for _, state := range listed.BeaconStates {
+		require.Equal(t, "root-held", state.GetStateRoot().GetValue())
+		require.Equal(t, uint32(2), state.GetAgreementCount().GetValue())
+	}
+
+	for root, want := range map[string]bool{"root-held": true, "root-epoch-start": false, "root-past-hold": false} {
+		exists, eerr := index.Store().Exists(ctx, locations[root])
+		require.NoError(t, eerr)
+		require.Equal(t, want, exists, root)
+	}
+
+	require.Zero(t, testutil.ToFloat64(index.metrics.purgeBacklog.WithLabelValues(persistence.KindBeaconState)),
+		"held rows are not a purge backlog")
+}
+
 // A payload the collector cannot evaluate must not stop it reaching the payloads behind it.
 // Candidates come back oldest first, so without a way past them the head of the queue is the
 // whole queue for ever.

@@ -250,7 +250,9 @@ func (i *Indexer) purgeSpecs() []purgeSpec {
 		{
 			kind:      persistence.KindBeaconState,
 			retention: i.config.Retention.BeaconStates.Duration,
-			list:      i.db.ListExpiringBeaconStates,
+			list: func(ctx context.Context, before time.Time, limit, offset int) ([]*persistence.ExpiringArtifact, error) {
+				return i.db.ListExpiringBeaconStates(ctx, before, i.checkpointStateHold(), limit, offset)
+			},
 		},
 		{
 			kind:      persistence.KindBeaconBlock,
@@ -289,6 +291,18 @@ func (i *Indexer) purgeSpecs() []purgeSpec {
 	}
 }
 
+func (i *Indexer) checkpointStateHold() persistence.CheckpointStateHold {
+	if i.config.CheckpointStates.Retention.Duration <= 0 {
+		return persistence.CheckpointStateHold{}
+	}
+
+	return persistence.CheckpointStateHold{
+		//nolint:gosec // Validate bounds intervalSlots to the int64 range.
+		IntervalSlots: int64(i.config.CheckpointStates.IntervalSlots),
+		Before:        time.Now().UTC().Add(-i.config.CheckpointStates.Retention.Duration),
+	}
+}
+
 func (i *Indexer) startRetentionWatchers(ctx context.Context) {
 	i.log.WithFields(logrus.Fields{
 		persistence.KindBeaconState:              i.config.Retention.BeaconStates.Duration,
@@ -299,6 +313,8 @@ func (i *Indexer) startRetentionWatchers(ctx context.Context) {
 		persistence.KindExecutionBlockTrace:      i.config.Retention.ExecutionBlockTraces.Duration,
 		persistence.KindExecutionBadBlock:        i.config.Retention.ExecutionBadBlocks.Duration,
 		kindPayloadDivergence:                    i.config.Retention.PayloadDivergences.Duration,
+		"checkpoint_state":                       i.config.CheckpointStates.Retention.Duration,
+		"checkpoint_state_interval_slots":        i.config.CheckpointStates.IntervalSlots,
 		"blob_gc_grace":                          i.config.BlobGCGracePeriod.Duration,
 	}).Info("Starting retention watcher")
 
@@ -405,7 +421,7 @@ func (i *Indexer) purgeArtifacts(ctx context.Context, spec purgeSpec) error {
 		}).Debug("Purged expired rows")
 	}
 
-	backlog, err := i.db.CountExpiring(ctx, spec.kind, before)
+	backlog, err := i.db.CountExpiring(ctx, spec.kind, before, i.checkpointStateHold())
 	if err != nil {
 		return err
 	}

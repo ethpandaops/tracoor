@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ethpandaops/go-eth2-client/spec/phase0"
 	"github.com/prometheus/client_golang/prometheus/testutil"
 	"github.com/stretchr/testify/require"
 )
@@ -52,4 +53,31 @@ func TestRunWorkerReleasesTheClaimWhateverHappens(t *testing.T) {
 	})
 
 	require.True(t, s.pending.claim(key, false), "an item the worker gave up on must still release its claim")
+}
+
+func TestEpochStartsAsksForAStartSlotOncePerEpoch(t *testing.T) {
+	var starts epochStarts
+
+	steps := []struct {
+		slot      phase0.Slot
+		wantStart phase0.Slot
+		want      bool
+	}{
+		{slot: 64, want: false},
+		{slot: 65, want: false},
+		{slot: 99, wantStart: 96, want: true},
+		{slot: 100, want: false},
+		{slot: 70, want: false},
+		{slot: 128, want: false},
+		{slot: 161, wantStart: 160, want: true},
+	}
+
+	for _, step := range steps {
+		start, ok := starts.claim(step.slot, 32)
+		require.Equal(t, step.want, ok, "slot %d", step.slot)
+
+		if step.want {
+			require.Equal(t, step.wantStart, start, "slot %d", step.slot)
+		}
+	}
 }
