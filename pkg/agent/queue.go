@@ -49,8 +49,11 @@ type BeaconStateRequest struct {
 	queueItem
 }
 
+// BeaconBlockRequest names the block to fetch: BlockRoot when set, otherwise
+// whichever block the node has canonical at Slot.
 type BeaconBlockRequest struct {
-	Slot phase0.Slot
+	Slot      phase0.Slot
+	BlockRoot string
 
 	queueItem
 }
@@ -143,17 +146,22 @@ func (s *agent) enqueueBeaconState(ctx context.Context, slot phase0.Slot) {
 	}
 }
 
-func (s *agent) enqueueBeaconBlock(ctx context.Context, slot phase0.Slot) {
+func (s *agent) enqueueBeaconBlock(ctx context.Context, slot phase0.Slot, blockRoot string) {
 	if !s.Config.Ethereum.Features.GetFetchBeaconBlock() || !s.allowArtifact(BeaconBlockQueue) {
 		return
 	}
 
-	key := pendingKey(BeaconBlockQueue, slotIdentifier(slot))
+	identifier := blockRoot
+	if identifier == "" {
+		identifier = slotIdentifier(slot)
+	}
+
+	key := pendingKey(BeaconBlockQueue, identifier)
 	if !s.claimQueueItem(BeaconBlockQueue, key, true) {
 		return
 	}
 
-	if !enqueue(ctx, s.beaconBlockQueue, &BeaconBlockRequest{Slot: slot, queueItem: newQueueItem(key)}) {
+	if !enqueue(ctx, s.beaconBlockQueue, &BeaconBlockRequest{Slot: slot, BlockRoot: blockRoot, queueItem: newQueueItem(key)}) {
 		s.releaseQueueItem(key)
 	}
 }
@@ -327,7 +335,7 @@ func (s *agent) processBeaconBlockQueue(ctx context.Context) {
 	}
 
 	requeue := func(blockRequest *BeaconBlockRequest) {
-		s.enqueueBeaconBlock(ctx, blockRequest.Slot)
+		s.enqueueBeaconBlock(ctx, blockRequest.Slot, blockRequest.BlockRoot)
 	}
 
 	runWorker(ctx, s, BeaconBlockQueue, s.beaconBlockQueue, requeue, func(blockRequest *BeaconBlockRequest) time.Duration {
@@ -335,7 +343,7 @@ func (s *agent) processBeaconBlockQueue(ctx context.Context) {
 		retry := retryPolicy{retries: blockRequest.retries}
 
 		return s.runQueueItem(ctx, BeaconBlockQueue, logCtx, retry, func(ctx context.Context) error {
-			return s.fetchAndIndexBeaconBlock(ctx, blockRequest.Slot)
+			return s.fetchAndIndexBeaconBlock(ctx, blockRequest.Slot, blockRequest.BlockRoot)
 		})
 	})
 }
