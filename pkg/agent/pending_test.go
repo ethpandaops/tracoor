@@ -60,10 +60,27 @@ func TestEnqueueKeepsKindsApart(t *testing.T) {
 	// The same slot is a different item for each artifact, so one must not
 	// shadow the other.
 	s.enqueueBeaconState(ctx, phase0.Slot(9))
-	s.enqueueBeaconBlock(ctx, phase0.Slot(9))
+	s.enqueueBeaconBlock(ctx, phase0.Slot(9), "")
 
 	require.Len(t, s.beaconStateQueue, 1)
 	require.Len(t, s.beaconBlockQueue, 1)
+}
+
+func TestEnqueueKeepsEveryImportedBlockAtASlot(t *testing.T) {
+	s := newQueueTestAgent("same-slot-blocks", 16)
+
+	ctx := context.Background()
+
+	canonical := "0x1111111111111111111111111111111111111111111111111111111111111111"
+	orphaned := "0x2222222222222222222222222222222222222222222222222222222222222222"
+
+	s.enqueueBeaconBlock(ctx, phase0.Slot(12), canonical)
+	s.enqueueBeaconBlock(ctx, phase0.Slot(12), orphaned)
+	s.enqueueBeaconBlock(ctx, phase0.Slot(12), orphaned)
+
+	require.Len(t, s.beaconBlockQueue, 2, "a block the node never made head must still be fetched")
+	require.Equal(t, canonical, (<-s.beaconBlockQueue).BlockRoot)
+	require.Equal(t, orphaned, (<-s.beaconBlockQueue).BlockRoot)
 }
 
 func TestEnqueueAcceptsAnItemAgainOnceItHasBeenReleased(t *testing.T) {

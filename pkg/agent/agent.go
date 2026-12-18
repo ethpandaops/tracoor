@@ -286,7 +286,7 @@ func (s *agent) Start(ctx context.Context) error {
 				}
 
 				s.enqueueBeaconState(ctx, event.Slot)
-				s.enqueueBeaconBlock(ctx, event.Slot)
+				s.enqueueBeaconBlock(ctx, event.Slot, fmt.Sprintf("%#x", event.Block))
 				s.enqueueExecutionPayloadEnvelope(ctx, event.Slot)
 			})
 
@@ -321,7 +321,7 @@ func (s *agent) Start(ctx context.Context) error {
 				logCtx.WithField("target_slot", slot).Info("Queueing up a fresh beacon state index from reorg event")
 
 				s.enqueueBeaconState(ctx, slot)
-				s.enqueueBeaconBlock(ctx, slot)
+				s.enqueueBeaconBlock(ctx, slot, "")
 				s.enqueueExecutionPayloadEnvelope(ctx, slot)
 			}
 

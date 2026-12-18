@@ -322,7 +322,7 @@ func TestWorkerRequeuesAnItemThroughAStoreOutage(t *testing.T) {
 
 	ctx := startWorker(t, s, BeaconBlockQueue, s.beaconBlockQueue, nil, blockHandler(s, fetch))
 
-	s.enqueueBeaconBlock(ctx, phase0.Slot(200))
+	s.enqueueBeaconBlock(ctx, phase0.Slot(200), "")
 
 	fetch.waitForSuccess(t)
 
@@ -340,7 +340,7 @@ func TestWorkerDropsAnItemOnceAnOutageOutlastsItsRetries(t *testing.T) {
 
 	ctx := startWorker(t, s, BeaconBlockQueue, s.beaconBlockQueue, nil, blockHandler(s, fetch))
 
-	s.enqueueBeaconBlock(ctx, phase0.Slot(201))
+	s.enqueueBeaconBlock(ctx, phase0.Slot(201), "")
 
 	require.Eventually(t, func() bool {
 		return droppedCount(s, BeaconBlockQueue, dropReasonStoreUnavailable) == 1

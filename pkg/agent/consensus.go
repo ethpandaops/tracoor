@@ -244,13 +244,18 @@ func (s *agent) fetchAndIndexBeaconState(ctx context.Context, slot phase0.Slot) 
 	})
 }
 
-func (s *agent) fetchAndIndexBeaconBlock(ctx context.Context, slot phase0.Slot) error {
+func (s *agent) fetchAndIndexBeaconBlock(ctx context.Context, slot phase0.Slot, blockRoot string) error {
 	ctx, cancel := context.WithTimeout(ctx, s.Config.FetchTimeouts.BeaconBlock())
 	defer cancel()
 
-	blockRootAsString, err := blockRootAtSlot(ctx, s.node.Beacon().Node(), slot)
-	if err != nil {
-		return err
+	blockRootAsString := blockRoot
+	if blockRootAsString == "" {
+		var err error
+
+		blockRootAsString, err = blockRootAtSlot(ctx, s.node.Beacon().Node(), slot)
+		if err != nil {
+			return err
+		}
 	}
 
 	network := string(s.node.Beacon().Metadata().Network.Name)
