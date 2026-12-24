@@ -146,6 +146,18 @@ func (n *Node) getDebugBlockTraceParms(ctx context.Context, client string) map[s
 		delete(params, "disableMemory")
 	}
 
+	// ethrex defaults to callTracer, and takes the same options as geth in tracerConfig
+	if client == "ethrex" {
+		return map[string]interface{}{
+			"tracer": "opcodeTracer",
+			"tracerConfig": map[string]interface{}{
+				"enableMemory":   !n.config.GetTraceDisableMemory(),
+				"disableStorage": n.config.GetTraceDisableStorage(),
+				"disableStack":   n.config.GetTraceDisableStack(),
+			},
+		}
+	}
+
 	return params
 }
 

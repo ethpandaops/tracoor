@@ -14,6 +14,7 @@ const (
 	ClientErigon     Client = "erigon"
 	ClientReth       Client = "reth"
 	ClientEthereumJS Client = "ethereumjs"
+	ClientEthrex     Client = "ethrex"
 )
 
 var AllClients = []Client{
@@ -24,6 +25,7 @@ var AllClients = []Client{
 	ClientErigon,
 	ClientReth,
 	ClientEthereumJS,
+	ClientEthrex,
 }
 
 func ClientFromString(client string) Client {
@@ -51,6 +53,10 @@ func ClientFromString(client string) Client {
 
 	if strings.Contains(asLower, "ethereumjs") {
 		return ClientEthereumJS
+	}
+
+	if strings.Contains(asLower, "ethrex") {
+		return ClientEthrex
 	}
 
 	return ClientUnknown
