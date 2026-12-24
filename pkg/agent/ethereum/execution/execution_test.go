@@ -121,3 +121,19 @@ func TestGetBlockNumberByHash(t *testing.T) {
 		})
 	}
 }
+
+func TestGetRawDebugBlockTraceRequestsOpcodeTracesFromEthrex(t *testing.T) {
+	node, _ := newRPCNode(t, func(_ string, params json.RawMessage) string {
+		require.JSONEq(t, `["0xdeadbeef",{"tracer":"opcodeTracer","tracerConfig":{"enableMemory":false,"disableStorage":true,"disableStack":false}}]`, string(params))
+
+		return `"result":[]`
+	})
+
+	disabled, enabled := true, false
+	node.config.TraceDisableMemory = &disabled
+	node.config.TraceDisableStorage = &disabled
+	node.config.TraceDisableStack = &enabled
+
+	_, err := node.GetRawDebugBlockTrace(context.Background(), "0xdeadbeef", "ethrex")
+	require.NoError(t, err)
+}
